@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>SG — Player vs Game</title>
+<style>
+  /* Dark, oppressive, claustrophobic styling */
+  :root{--bg:#060607;--fg:#e6e6e6;--accent:#ff3b3b;--accent2:#9b59ff}
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,#020203 0%,#0b0b0c 100%);color:var(--fg);font-family:Inter,system-ui,Segoe UI,Arial;}
+  .app{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+  header{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;border-bottom:1px solid rgba(255,255,255,0.03)}
+  .brand{font-weight:700;letter-spacing:0.6px}
+  .lang-toggle{display:flex;gap:8px}
+  .lang-btn{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:6px 10px;color:var(--fg);cursor:pointer}
+  .lang-btn.active{border-color:var(--accent);color:var(--accent)}
+  .hud{display:flex;gap:12px;align-items:center}
+  .stat{font-size:13px;padding:6px 10px;background:rgba(255,255,255,0.02);border-radius:6px}
+  .fake-stats{opacity:0.9;font-size:12px;color:#bfbfbf}
+  main{flex:1;display:flex;align-items:center;justify-content:center;position:relative}
+  .panel{width:820px;max-width:calc(100% - 40px);height:520px;background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);border:1px solid rgba(255,255,255,0.03);display:flex;flex-direction:column;overflow:hidden;position:relative}
+  .topbar{display:flex;justify-content:space-between;align-items:center;padding:14px}
+  .message{padding:14px;font-size:20px;font-weight:600;line-height:1.1}
+  .sub{color:#b9b9b9;font-size:13px;margin-top:6px}
+  .arena{flex:1;display:flex;align-items:center;justify-content:center;position:relative}
+  .options{display:flex;gap:18px;transform-origin:center;transition:transform .08s linear}
+  .opt{width:180px;height:120px;border-radius:8px;background:rgba(255,255,255,0.03);display:flex;align-items:center;justify-content:center;color:var(--fg);font-size:18px;cursor:pointer;border:1px solid rgba(255,255,255,0.02);user-select:none}
+  .opt.small{width:120px;height:80px;font-size:14px}
+  .timer-ring{position:absolute;top:14px;left:14px;width:60px;height:60px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+  .progress{height:6px;background:rgba(255,255,255,0.06);border-radius:4px;overflow:hidden;width:200px}
+  .progress > i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));width:0%}
+  .overlay{position:absolute;inset:0;pointer-events:none}
+  .flash{position:absolute;inset:0;background:var(--accent);opacity:0;mix-blend-mode:screen}
+  .hud-bottom{display:flex;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid rgba(255,255,255,0.02)}
+  .small{font-size:12px;color:#bdbdbd}
+  .shake{animation:shake 350ms ease-in-out}
+  @keyframes shake{0%{transform:translateX(0)}20%{transform:translateX(-10px)}40%{transform:translateX(8px)}60%{transform:translateX(-6px)}80%{transform:translateX(4px)}100%{transform:translateX(0)}}
+  .glitch{filter:hue-rotate(20deg) contrast(1.2) saturate(1.3) blur(.8px)}
+  .distort{transform:skewX(-6deg) scale(1.02)}
+  .cta{background:var(--accent);border:none;padding:10px 14px;color:#111;font-weight:700;cursor:pointer}
+  .hide{display:none}
+  footer{font-size:12px;padding:10px 18px;color:#9e9e9e}
+  /* intrusive cursor and transitions */
+  .intrusive{animation:intrude 150ms infinite}
+  @keyframes intrude{0%{transform:scale(1)}50%{transform:scale(1.01)}100%{transform:scale(1)}}
+  /* small responsive tweaks */
+  @media(max-width:880px){.panel{height:560px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">SG</div>
+    <div class="hud">
+      <div class="fake-stats small" id="fakeStats">92% failed before this point</div>
+      <div class="lang-toggle" role="tablist" aria-label="Language">
+        <button class="lang-btn" id="btn-en">EN</button>
+        <button class="lang-btn" id="btn-ar">ع</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <div class="panel" id="panel">
+      <div class="topbar">
+        <div>
+          <div class="message" id="mainMsg">I am the game. You are not playing me. You are fighting me.</div>
+          <div class="sub" id="subMsg">Most people fail. You probably will too.</div>
+        </div>
+        <div style="text-align:right">
+          <div class="stat">Level <strong id="lvl">1</strong></div>
+          <div class="stat" style="margin-top:8px">Progress <span id="prog">0%</span></div>
+        </div>
+      </div>
+      <div class="arena" id="arena">
+        <div class="timer-ring" id="timer">
+          <svg width="60" height="60"><circle cx="30" cy="30" r="26" stroke="rgba(255,255,255,0.04)" stroke-width="4" fill="none"></circle><circle id="ring" cx="30" cy="30" r="26" stroke="var(--accent)" stroke-width="4" fill="none" stroke-dasharray="163.36" stroke-dashoffset="0" transform="rotate(-90 30 30)"></circle></svg>
+        </div>
+        <div class="options" id="options"></div>
+        <div class="overlay">
+          <div class="flash" id="flash"></div>
+        </div>
+      </div>
+      <div class="hud-bottom">
+        <div class="progress" aria-hidden="true"><i id="progressBar"></i></div>
+        <div class="small" id="hint">Watch closely. Rules change.</div>
+        <div style="margin-left:auto" id="behaviorHint"></div>
+      </div>
+    </div>
+  </main>
+  <footer id="footer">© SG</footer>
+</div>
+
+<script>
+// Game: single-file, bilingual (EN/AR), escalating short challenges
+// Config
+const FILE_URL = location.href;
+const config = {
+  baseTime: 4200,
+  minTime: 1000,
+  difficultyScale: 0.93,
+  noiseScale: 0.06,
+  maxOptions: 5
+};
+const EARLY_LEVELS = 3; // number of initial softened levels
+
+// Translations: English (sharp) and Arabic (MSA + regional flavor)
+const T = {
+  en: {
+    intro: "I am the game. You are not playing me. You are fighting me.",
+    hint: "Most people fail. You probably will too.",
+    tryAgain: "Try again (if you dare)",
+    shareTitle: "I survived VS Game to level {lvl}",
+    shareBody: "This game pushed me. I reached level {lvl}. Think you can beat it? {url}",
+    waitingTaunt: ["Don't move. Prove it.","Move and lose.","You're twitching already.","Pathetic hesitation."],
+    startup: "Let's begin. Don't blink.",
+    contradictory: ["Do the opposite.","Now press nothing.","Trust me. Don't trust me."]
+  },
+  ar: {
+    intro: "أنا اللعبة. أنت مش بتلعبني، أنت بتتحدى اللعبة.",
+    hint: "أغلب الناس بينهزموا. وأنت؟ مش واضح إنك تحب تكمل.",
+    tryAgain: "جرّب تاني (لو عندك جرأة)",
+    shareTitle: "نجوت من VS Game لمرحلة {lvl}",
+    shareBody: "اللعبة دي بتحاول تكسرّك. وصلت لمرحلة {lvl}. لو عندك جرأة أثبِتها: {url}",
+    waitingTaunt: ["اصبر وخبّرني إذا لسه معاك نفس النفس.","تحرّك تخسر، اسكت تكسب.","واضح إنك بتتردد.","مستنى منك حركة سخيفة."],
+    startup: 'يلا نبدأ. بلاش تغمّض.',
+    contradictory: ['اعكس اللى شايفه.', 'ما تعملش اللى قلتلك تعمله.', 'ثق؟ لا تثق.']
+  }
+};
+
+// Neutral early-phase messaging
+T.en.neutralStart = "Stay steady. Learn my rhythm.";
+T.en.neutralSub = "No tricks yet. Observe the pattern.";
+T.en.neutralWin = "Good. You learned the rhythm.";
+T.ar.neutralStart = 'خليك ساكت. اتعلّم الإيقاع.';
+T.ar.neutralSub = 'مفيش حيل دلوقتي. رصد الإيقاع.';
+T.ar.neutralWin = 'حسنًا. فهمت الإيقاع.';
+
+// State
+let lang = localStorage.getItem('vs_lang') || 'en';
+const el = id=>document.getElementById(id);
+const btnEn = el('btn-en'), btnAr = el('btn-ar');
+
+let level = 1;
+let progress = 0;
+let running = false;
+let currentTimer = null;
+let roundStart = 0;
+let successes = 0;
+let timeLimit = config.baseTime;
+let noise = 0;
+let unstable = false;
+let lastActionTime = performance.now();
+let fastClicks = 0, pauses = 0, retries = 0;
+let retryBtn = null;
+let shareBtn = null;
+// Loss-state input lock
+let lossLock = false; // when true, only Retry is allowed
+let _lossBlockHandlers = null;
+// False/True ending state
+let falseEndingLevel = 30; // trigger apparent ending when reached (Stage 30)
+let falseEndingTriggered = false;
+let inSilentMode = false;
+let silentTimeout = 13700; // non-obvious idle duration for true ending
+let silentTimer = null;
+// Post-apparent ending and true-ending detection
+let postApparent = (localStorage.getItem('sg_post_apparent') === '1'); // enabled after apparent ending
+let willApplyPostApparent = false; // set when apparent ending flow completes
+// drift bias multiplier for subtle timing shifts (persisted when postApparent set)
+let driftBias = parseFloat(localStorage.getItem('sg_drift_bias')) || 1.0;
+let patternConsecutive = 0; // consecutive intentional non-participation attempts
+const PATTERN_REQUIRED = 8;
+let interactionsThisRound = 0;
+let lastActionBeforeRound = 0;
+let challengeExpectsAction = true;
+let subtleChangeApplied = false;
+let gamePermanentlyEnded = false;
+
+const optionsEl = el('options');
+const ring = el('ring');
+const progressBar = el('progressBar');
+const fakeStatsEl = el('fakeStats');
+const flash = el('flash');
+const panel = el('panel');
+
+function rand(min,max){return Math.floor(Math.random()*(max-min+1))+min}
+
+// Language helpers
+function toArabicNumerals(n){return n.toString().split('').map(d=>String.fromCharCode(0x0660+Number(d))).join('')}
+
+function applyLang(){
+  const tx = T[lang];
+  // show neutral messages during early levels to soften initial experience
+  if(level <= EARLY_LEVELS){
+    el('mainMsg').textContent = tx.neutralStart;
+    el('subMsg').textContent = tx.neutralSub;
+  } else {
+    el('mainMsg').textContent = tx.intro;
+    el('subMsg').textContent = tx.hint;
+  }
+  // subtle post-apparent single-word phrasing drift (silent)
+  if(postApparent){
+    el('hint').textContent = '— ' + (lang==='en' ? 'Watch closely. Rules shift.' : '— ' + 'راقب كويس. القوانين بتتحوّل.');
+  } else {
+    el('hint').textContent = '— ' + (lang==='en' ? 'Watch closely. Rules change.' : 'راقب كويس. القوانين بتتغير.');
+  }
+  fakeStatsEl.textContent = lang==='en' ? '92% failed before this point' : `${toArabicNumerals(92)}% فشلوا قبل ما توصل`;
+  btnEn.classList.toggle('active', lang==='en'); btnAr.classList.toggle('active', lang==='ar');
+  // update single-instance button labels
+  if(retryBtn) retryBtn.textContent = T[lang].tryAgain;
+  if(shareBtn) shareBtn.textContent = (lang==='en' ? 'Share Game' : 'شارك اللعبة');
+}
+btnEn.addEventListener('click',()=>{lang='en';localStorage.setItem('vs_lang','en');applyLang();});
+btnAr.addEventListener('click',()=>{lang='ar';localStorage.setItem('vs_lang','ar');applyLang();});
+applyLang();
+
+// --- Hidden coded fragments (distributed, subtle) ---
+// These fragments are innocuous data attributes and invisible characters
+// They combine (out of band) into a short message for an attentive observer.
+const hiddenFragments = [
+  '89,111,117',            // "You"
+  '32,100,105,100,110,39,116', // " didn't"
+  '32,98,101,97,116',      // " beat"
+  '32,109,101',            // " me"
+  '44,32,121,111,117,32,117,110,100,101,114,115,116,111,111,100' // ", you understood"
+];
+// Spread fragments across a few elements as data attributes
+document.querySelector('.brand').dataset.hc = hiddenFragments[0];
+fakeStatsEl.dataset.hc = hiddenFragments[1];
+panel.dataset.hc = hiddenFragments[2];
+optionsEl.dataset.hc = hiddenFragments[3];
+el('footer').dataset.hc = hiddenFragments[4];
+// Add invisible unicode padding in some non-critical strings
+const zw = '\u200B\u200C\u200D';
+if(el('hint')) el('hint').textContent += zw;
+if(el('footer')) el('footer').textContent += '\u200C';
+
+// UI
+function incLevel(){ level++; el('lvl').textContent = level; }
+function setProg(p){ progress = p; el('prog').textContent = Math.min(100,Math.floor(progress)) + '%'; progressBar.style.width = Math.min(100,progress) + '%'; }
+function createOption(text,cls){ const d=document.createElement('div'); d.className='opt '+(cls||''); d.textContent=text; return d }
+
+function applyNoise(){
+  const g = Math.min(1, noise);
+  panel.style.boxShadow = `inset 0 0 ${8+g*48}px rgba(0,0,0,0.9)`;
+  panel.style.filter = `contrast(${1+g*0.9}) saturate(${1+g*0.8})`;
+  panel.style.borderColor = `rgba(255,255,255,${0.02 + g*0.08})`;
+  panel.style.background = `linear-gradient(180deg, rgba(255,255,255,${0.01+g*0.02}), transparent)`;
+  if(Math.random()<0.25*g) panel.classList.add('glitch'); else panel.classList.remove('glitch');
+}
+
+// Loss-state input locking: allow only Retry button interactions
+function enableLossLock(){
+  if(lossLock) return; lossLock = true;
+  _lossBlockHandlers = {
+    click: function(ev){
+      try{
+        // allow if click is on retryBtn or language buttons (or inside them)
+        if(retryBtn && (ev.target === retryBtn || retryBtn.contains(ev.target))) return;
+        if(btnEn && (ev.target === btnEn || btnEn.contains(ev.target))) return;
+        if(btnAr && (ev.target === btnAr || btnAr.contains(ev.target))) return;
+      }catch(e){}
+      ev.stopImmediatePropagation(); ev.preventDefault();
+    },
+    keydown: function(ev){
+      try{
+        // allow Enter/Space if focus is on retryBtn or if language toggle shortcut 'l' is pressed
+        const active = document.activeElement;
+        if(retryBtn && (active === retryBtn || retryBtn.contains(active))) return;
+        if(btnEn && (active === btnEn || btnEn.contains(active))) return;
+        if(btnAr && (active === btnAr || btnAr.contains(active))) return;
+        if(ev.key && ev.key.toLowerCase && ev.key.toLowerCase() === 'l') return; // allow language shortcut
+      }catch(e){}
+      ev.stopImmediatePropagation(); ev.preventDefault();
+    },
+    touchstart: function(ev){
+      try{ if(retryBtn && (ev.target === retryBtn || retryBtn.contains(ev.target))) return; if(btnEn && (ev.target === btnEn || btnEn.contains(ev.target))) return; if(btnAr && (ev.target === btnAr || btnAr.contains(ev.target))) return; }catch(e){}
+      ev.stopImmediatePropagation(); ev.preventDefault();
+    },
+    contextmenu: function(ev){ ev.stopImmediatePropagation(); ev.preventDefault(); }
+  };
+  // Attach capturing handlers so they run before other listeners
+  document.addEventListener('click', _lossBlockHandlers.click, true);
+  document.addEventListener('keydown', _lossBlockHandlers.keydown, true);
+  document.addEventListener('touchstart', _lossBlockHandlers.touchstart, true);
+  document.addEventListener('contextmenu', _lossBlockHandlers.contextmenu, true);
+  // do NOT change pointer-events; capturing handlers selectively allow language and retry
+}
+
+function disableLossLock(){
+  if(!lossLock) return; lossLock = false;
+  try{
+    if(_lossBlockHandlers){
+      document.removeEventListener('click', _lossBlockHandlers.click, true);
+      document.removeEventListener('keydown', _lossBlockHandlers.keydown, true);
+      document.removeEventListener('touchstart', _lossBlockHandlers.touchstart, true);
+      document.removeEventListener('contextmenu', _lossBlockHandlers.contextmenu, true);
+    }
+  }catch(e){}
+  _lossBlockHandlers = null;
+}
+
+function behaviorNote(){
+  const now = performance.now(); const dt = now - lastActionTime;
+  const tx = T[lang];
+  // neutral observations in early phase
+  if(level <= EARLY_LEVELS){
+    if(fastClicks>6) return lang==='en' ? "You're clicking quickly. Stay measured." : 'بتضغط بسرعة. خليك مسيطر.';
+    if(pauses>3) return lang==='en' ? "You're pausing. Keep steady." : 'فيه توقف. خليك ثابت.';
+    if(dt>9000) return tx.waitingTaunt[rand(0,tx.waitingTaunt.length-1)];
+  } else {
+    if(fastClicks>6) return lang==='en' ? "You spam. No tactics." : 'بتضغط جامد، مفيش تكتيك.';
+    if(pauses>3) return lang==='en' ? "Nice break. Still weak." : 'استراحة طويلة، واضح التعب.';
+    if(dt>9000) return tx.waitingTaunt[rand(0,tx.waitingTaunt.length-1)];
+  }
+  return '';
+}
+
+// Challenge labels
+function randomLabel(){ const pool = ['■■■■','■■■▢','▢■■■','■■▢■','█▇▆▅']; return pool[rand(0,pool.length-1)]; }
+
+// Main round starter
+function startRound(){
+  if(gamePermanentlyEnded) return;
+  running = true; optionsEl.innerHTML = ''; roundStart = performance.now();
+  // remember the last action time before this round started (used to detect intentional non-action)
+  lastActionBeforeRound = lastActionTime;
+  lastActionTime = roundStart;
+  interactionsThisRound = 0;
+  // escalate quickness and noise slightly each round
+  timeLimit = Math.max(config.minTime, Math.floor(timeLimit * (1 - (successes*0.01))));
+  noise = Math.min(1, noise + config.noiseScale * (0.2 + Math.random()*0.8));
+  applyNoise();
+
+  const isEarly = level <= EARLY_LEVELS;
+  // limit challenge types early to clear cause-effect (no deceptive types)
+  const type = isEarly ? rand(0,1) : rand(0,3);
+  // increase reaction windows slightly during early levels
+  const dur = Math.max(config.minTime, Math.floor((isEarly ? timeLimit * 1.3 : timeLimit) + (Math.random()*700 - 350)));
+  ring.style.transition = `stroke-dashoffset ${Math.max(200,dur)}ms linear`;
+  ring.style.strokeDashoffset = 163.36; setTimeout(()=>ring.style.strokeDashoffset = 0,20);
+
+  // introduce contradictory instruction sometimes (not during early levels)
+  if(!isEarly && Math.random()<0.22) el('mainMsg').textContent = T[lang].contradictory[rand(0,T[lang].contradictory.length-1)];
+
+  // mark whether this challenge expects active response (not a "do nothing" challenge)
+  challengeExpectsAction = (type !== 2);
+
+  if(type===0){
+    const opts = Math.min(config.maxOptions, 2 + Math.floor(level/4));
+    const correctIndex = rand(0,opts-1);
+    for(let i=0;i<opts;i++){
+      const val = randomLabel() + (Math.random()<0.3 && i!==correctIndex ? '.' : '');
+      const o = createOption(val); o.dataset.correct = (i===correctIndex);
+      if(Math.random()<0.3) o.classList.add('small');
+      o.addEventListener('click',onChoose);
+      optionsEl.appendChild(o);
+    }
+  } else if(type===1){
+    const btn = createOption(lang==='en' ? 'CLICK' : 'اضغط','small'); btn.addEventListener('click',onTiming); optionsEl.appendChild(btn);
+  } else if(type===2){
+    const txt = document.createElement('div'); txt.className='opt small'; txt.textContent = lang==='en' ? 'DO NOTHING' : 'متعملش حاجة'; txt.addEventListener('click',()=>fail('reacted'));
+    optionsEl.appendChild(txt);
+  } else {
+    const a = createOption('A'); const b = createOption('B'); a.addEventListener('click',()=>onAmbig('A')); b.addEventListener('click',()=>onAmbig('B'));
+    optionsEl.appendChild(a); optionsEl.appendChild(b);
+    unstable = !isEarly && Math.random()<0.5; // avoid rule-flipping during early
+  }
+
+  // subtle HUD update
+  el('behaviorHint').textContent = behaviorNote(); setTimeout(()=>el('behaviorHint').textContent='',1400);
+
+  // schedule resolution
+  // reduce near-miss frequency early to prefer clear cause-effect
+  currentTimer = setTimeout(()=>{
+    if(isEarly ? (Math.random()<0.06) : (Math.random()<0.32)) nearMiss(); else autoResolve();
+  }, dur);
+}
+
+function onChoose(e){ lastActionTime = performance.now(); const ok = e.currentTarget.dataset.correct === 'true'; if(ok) win(); else delayedFail(); }
+function onTiming(){ lastActionTime = performance.now(); if(Math.random()>0.35) win(); else delayedFail(); }
+function onAmbig(choice){ lastActionTime = performance.now(); if(unstable){ if(Math.random()<0.5) win(); else delayedFail(); } else { if(((level%2)===0 && choice==='A')||((level%2)!==0 && choice==='B')) win(); else delayedFail(); } }
+
+function autoResolve(){ if(Math.random()<0.22) win(); else fail('timeout'); }
+
+function nearMiss(){ el('mainMsg').textContent = lang==='en' ? 'Almost...' : 'قريب جداً...'; setTimeout(()=>fail('near'), 600 + Math.random()*700); }
+function delayedFail(){ el('mainMsg').textContent = lang==='en' ? 'That seemed hopeful.' : 'كان شكلها حلو.'; setTimeout(()=>fail('late'), 420 + Math.random()*860); }
+
+function win(){ clearTimeout(currentTimer); successes++; incLevel(); timeLimit = Math.max(config.minTime, Math.floor(timeLimit * config.difficultyScale)); noise = Math.min(1, noise + 0.04);
+  // soften early rewards and escalation
+  const isEarly = level <= EARLY_LEVELS;
+  if(isEarly){
+    el('mainMsg').textContent = T[lang].neutralWin;
+    // do not shrink timeLimit much and increase noise minimally
+    timeLimit = Math.max(config.minTime, Math.floor(timeLimit * (1 - 0.01)));
+    noise = Math.min(1, noise + 0.01);
+    progress += 6 + Math.random()*4;
+  } else {
+    el('mainMsg').textContent = lang==='en' ? 'Not bad. Keep up (if you can).' : 'مش وحش. كمل (لو تقدر).';
+    timeLimit = Math.max(config.minTime, Math.floor(timeLimit * config.difficultyScale));
+    noise = Math.min(1, noise + 0.04);
+    progress += 10 + Math.random()*6;
+  }
+  setProg(progress);
+  // escalate visuals briefly
+  panel.classList.add('intrusive'); setTimeout(()=>panel.classList.remove('intrusive'),280);
+  // next round quicker
+  // Check for false ending trigger: stop normal escalation and show minimal completion
+  if(!falseEndingTriggered && level >= falseEndingLevel){
+    // Trigger a false ending instead of continuing
+    triggerFalseEnding();
+    return;
+  }
+  setTimeout(()=> scheduleWithJitter(()=>startRound(), 580 + Math.random()*360), 0);
+  // sharing is now controlled by the single share button shown periodically
+  // reset pattern counter on conventional success
+  if(postApparent) patternConsecutive = 0;
+}
+
+// False ending: minimal completion message with single Continue button
+function triggerFalseEnding(){
+  // Apparent ending after Stage 30: calm completion, then brief two-line statement, then reset
+  falseEndingTriggered = true;
+  clearTimeout(currentTimer);
+  // slightly reduce visual intensity for calm finish
+  noise = Math.max(0, noise * 0.6);
+  applyNoise();
+  // minimal completion message (calm & final-feeling)
+  optionsEl.innerHTML = '';
+  el('mainMsg').textContent = lang==='en' ? 'Completed.' : 'اكتملت.';
+  el('subMsg').textContent = '';
+  el('behaviorHint').textContent = '';
+  // show only one button labeled "Continue"
+  const cont = document.createElement('button'); cont.className = 'cta'; cont.textContent = 'Continue';
+  cont.addEventListener('click',()=>{
+    // mark that after the silent/continue flow we should enable the post-apparent drift
+    willApplyPostApparent = true;
+    cont.remove(); enterSilentState();
+  });
+  el('arena').appendChild(cont);
+}
+
+// Enter silent state: no instructions, no visible challenge, monitor interactions
+function enterSilentState(){
+  inSilentMode = true;
+  // hide UI challengers and timer
+  optionsEl.innerHTML = '';
+  el('timer').style.display = 'none';
+  el('mainMsg').textContent = '';
+  el('subMsg').textContent = '';
+  // start monitoring for any interaction; any interaction resets the game immediately
+  function anyInteraction(){ if(!inSilentMode) return; clearTimeout(silentTimer); removeSilentListeners(); resetToStart(); }
+  function removeSilentListeners(){ document.removeEventListener('click', anyInteraction, true); document.removeEventListener('keydown', anyInteraction, true); document.removeEventListener('touchstart', anyInteraction, true); }
+  document.addEventListener('click', anyInteraction, true);
+  document.addEventListener('keydown', anyInteraction, true);
+  document.addEventListener('touchstart', anyInteraction, true);
+  // schedule true ending only if no interaction occurs
+  silentTimer = setTimeout(()=>{
+    removeSilentListeners(); inSilentMode = false; showTrueEnding();
+  }, silentTimeout + Math.floor(Math.random()*1700)); // add slight jitter to obscure exact duration
+}
+
+// True ending: shown only after silence, brief message then reset quietly
+function showTrueEnding(){
+  // minimal restrained message
+  el('timer').style.display = '';
+  el('mainMsg').textContent = lang==='en' ? 'That was not the real ending. Understanding mattered more than winning.' : 'لم تكن النهاية الحقيقية. الفهم أهم من الفوز.';
+  el('subMsg').textContent = '';
+  // brief display then quietly reset
+  setTimeout(()=>{ resetToStart(); }, 2200 + Math.floor(Math.random()*800));
+}
+
+// Reset game to initial state without explanation
+function resetToStart(){
+  // ensure any loss-lock is removed when resetting
+  try{ disableLossLock(); }catch(e){}
+  clearTimeout(currentTimer); clearTimeout(silentTimer);
+  // If we just passed through the apparent-ending flow, enable persistent subtle drift
+  if(willApplyPostApparent){
+    willApplyPostApparent = false;
+    postApparent = true;
+    localStorage.setItem('sg_post_apparent','1');
+    // if no drift bias persisted, create a subtle consistent bias (2%..6% longer on non-critical delays)
+    if(!localStorage.getItem('sg_drift_bias') || parseFloat(localStorage.getItem('sg_drift_bias')) <= 1.0001){
+      driftBias = 1 + (0.02 + Math.random()*0.04);
+      localStorage.setItem('sg_drift_bias', driftBias.toString());
+    } else {
+      driftBias = parseFloat(localStorage.getItem('sg_drift_bias')) || 1.0;
+    }
+  }
+  // restore UI and state (do NOT reset failure counter 'retries' to preserve session attempts)
+  timeLimit = config.baseTime; noise = 0; unstable = false; successes = 0; level = 1; progress = 0; falseEndingTriggered = false; inSilentMode = false;
+  el('timer').style.display = '';
+  // apply language-aware messages (this also updates the hint phrasing when postApparent is active)
+  applyLang();
+  setProg(progress); el('lvl').textContent = level; applyNoise();
+  // reset round-related counters (do not touch long-term session counters like 'retries' or 'postApparent')
+  patternConsecutive = 0;
+  interactionsThisRound = 0;
+  lastActionBeforeRound = 0;
+  // remove any lingering CTA in arena except our managed buttons; hide managed buttons instead of removing
+  const ctas = el('arena').querySelectorAll('.cta');
+  ctas.forEach(c=>{
+    if(c === retryBtn || c === shareBtn) return; // keep our managed buttons
+    c.remove();
+  });
+  if(retryBtn) retryBtn.style.display = 'none';
+  if(shareBtn) shareBtn.style.display = 'none';
+  // tiny pause then restart (with subtle scheduling jitter)
+  setTimeout(()=> scheduleWithJitter(()=>{ startRound(); }, 600 + Math.floor(Math.random()*400)), 0);
+}
+
+function fail(kind){ clearTimeout(currentTimer); running=false; retries++;
+  // violent visual feedback (reduced in early levels)
+  const isEarly = level <= EARLY_LEVELS;
+  panel.classList.add('shake','distort');
+  flash.style.opacity = isEarly ? 0.35 : 0.9;
+  setTimeout(()=>flash.style.opacity=0, isEarly ? 100 : 160);
+  setTimeout(()=>panel.classList.remove('shake','distort'), isEarly ? 420 : 900);
+  const msg = (lang==='en') ? (kind==='timeout' ? 'You froze. Predictable.' : 'You failed. Again.') : (kind==='timeout' ? 'تجمدت. متوقع.' : 'خسرت. تاني.');
+  el('mainMsg').textContent = msg; el('subMsg').textContent = (lang==='en' ? 'Retry? I doubt it will help.' : 'عايز تحاول تاني؟ مش متأكد ده هينفع.');
+  // Show single-instance retry button (create once in init)
+  if(retryBtn){
+    retryBtn.style.display = ''; // show
+    // update hint and ensure no multiple listeners (listener attached once at init)
+    el('subMsg').textContent = T[lang].hint;
+    // restrict input to only Retry
+    try{ enableLossLock(); }catch(e){}
+  }
+
+  // Show share button only once every 15 failed attempts
+  if(shareBtn){
+    if(retries > 0 && (retries % 15) === 0){
+      shareBtn.style.display = '';
+    } else {
+      shareBtn.style.display = 'none';
+    }
+  }
+
+  // subtle atmospheric reactions (silent, non-mechanical)
+  try{ maybeApplyVisualShift(); maybeTextShift(); maybeWatchingNote(); }catch(e){}
+
+  // Evaluate post-apparent pattern-breaking attempts
+  if(postApparent){
+    // only consider this a pattern attempt when the challenge expected action and the player did nothing during the round
+    const intentional = challengeExpectsAction && interactionsThisRound === 0 && (lastActionBeforeRound && lastActionBeforeRound >= (roundStart - 5000));
+    if(intentional){
+      patternConsecutive++;
+      // if exactly enough consecutive intentional attempts achieved, trigger true ending
+      if(patternConsecutive >= PATTERN_REQUIRED){
+        // trigger true ending immediately without celebration; stop all gameplay interaction
+        gamePermanentlyEnded = true;
+        // clear active timers and hide interactive elements
+        clearTimeout(currentTimer); clearTimeout(silentTimer);
+        optionsEl.innerHTML = '';
+        el('timer').style.display = 'none';
+        // display required true-ending message then permanently stop
+        if(lang === 'ar'){
+          el('mainMsg').textContent = "أوقات أحسن حركة لتفوز بلعبة";
+          el('subMsg').textContent = "إنك ما تلعب.";
+        } else {
+          el('mainMsg').textContent = "Sometimes the best way to win a game";
+          el('subMsg').textContent = "is not to play.";
+        }
+        // remove event handlers that start rounds
+        running = false;
+        // hide managed buttons to prevent further attempts
+        if(retryBtn) retryBtn.style.display = 'none';
+        if(shareBtn) shareBtn.style.display = 'none';
+        // ensure any loss lock is cleared so the page isn't left blocked
+        try{ disableLossLock(); }catch(e){}
+        // future interactions are ignored via gamePermanentlyEnded guard
+      }
+    } else {
+      // any conventional action resets the counter silently
+      patternConsecutive = 0;
+    }
+  }
+}
+
+// Sharing: automatic via Web Share API or clipboard fallback
+function makeShareText(){
+  const title = T[lang].shareTitle.replace('{lvl}', level);
+  const body = T[lang].shareBody.replace('{lvl}', level).replace('{url}', FILE_URL);
+  return {title,body};
+}
+
+function tryShare(){ const {title,body} = makeShareText(); if(navigator.share){ try{ navigator.share({title,text:body,url:FILE_URL}).catch(()=>copyFallback(body)); }catch(e){ copyFallback(body); } } else copyFallback(body); }
+
+function copyFallback(text){ if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(()=>{ el('behaviorHint').textContent = lang==='en' ? 'Share copied.' : 'تم نسخ المشاركة.'; setTimeout(()=>el('behaviorHint').textContent='',1400); }).catch(()=>{ el('behaviorHint').textContent = lang==='en' ? 'Sharing failed.' : 'فشل المشاركة.'; setTimeout(()=>el('behaviorHint').textContent='',1400); }); } else { el('behaviorHint').textContent = lang==='en' ? 'Sharing unavailable.' : 'المشاركة غير متاحة.'; setTimeout(()=>el('behaviorHint').textContent='',1400); } }
+
+// Start
+(function init(){ el('lvl').textContent = level; setProg(progress); el('mainMsg').textContent = T[lang].intro; el('subMsg').textContent = T[lang].hint;
+  // quick key to toggle language
+  document.addEventListener('keydown',(e)=>{ if(e.key.toLowerCase()==='l'){ lang = (lang==='en'?'ar':'en'); localStorage.setItem('vs_lang',lang); applyLang(); } });
+  // create single-instance Retry and Share buttons and attach single listeners
+  retryBtn = document.createElement('button'); retryBtn.className = 'cta'; retryBtn.style.display = 'none'; retryBtn.textContent = T[lang].tryAgain;
+  retryBtn.addEventListener('click',()=>{
+    // Full restart of progression from Stage 1 while preserving session-level counters
+    pauses = 0; fastClicks = 0; lastActionTime = performance.now();
+    // subtle atmospheric tweak on explicit retry (non-mechanical)
+    try{ maybeApplyVisualShift(); maybeTextShift(); }catch(e){}
+    // reset stage/round specific state
+    // remove loss lock and restore normal inputs, then reset
+    try{ disableLossLock(); }catch(e){}
+    // call resetToStart which clears timers and resets level/progress/state (but preserves 'retries' and 'postApparent')
+    retryBtn.style.display = 'none'; resetToStart();
+  });
+  el('arena').appendChild(retryBtn);
+
+  shareBtn = document.createElement('button'); shareBtn.className = 'cta'; shareBtn.style.display = 'none'; shareBtn.textContent = (lang==='en' ? 'Share Game' : 'شارك اللعبة');
+  shareBtn.addEventListener('click',()=>{ tryShare(); shareBtn.style.display = 'none'; });
+  // style share slightly different so it doesn't fully mimic Retry (optional)
+  shareBtn.style.marginLeft = '8px';
+  el('arena').appendChild(shareBtn);
+
+  setTimeout(()=> scheduleWithJitter(()=>{ el('mainMsg').textContent = T[lang].startup; startRound(); }, 700), 0);
+})();
+
+// Behavior tracking
+document.addEventListener('click',(e)=>{ const now = performance.now(); if(now - lastActionTime < 300) fastClicks++; else fastClicks = Math.max(0, fastClicks-1); if(now - lastActionTime > 4000) pauses++; lastActionTime = now; // track interactions during round for pattern detection
+  if(running && !inSilentMode && !gamePermanentlyEnded) interactionsThisRound++;
+  if(fastClicks>8) el('mainMsg').textContent = lang==='en' ? 'Stop spam-clicking.' : 'بطل ضغطة.'; });
+
+// track key interactions as well
+document.addEventListener('keydown',(e)=>{
+  lastActionTime = performance.now();
+  if(running && !inSilentMode && !gamePermanentlyEnded) interactionsThisRound++;
+});
+
+// Fake global stats updates
+setInterval(()=>{ const base = 80 + Math.floor(Math.random()*19); fakeStatsEl.textContent = lang==='en' ? `${base}% failed before this point` : `${toArabicNumerals(base)}% فشلوا قبل ما توصل`; }, 2900);
+
+// Periodic HUD pulse for tension
+setInterval(()=>{ el('hint').classList.add('intrusive'); setTimeout(()=>el('hint').classList.remove('intrusive'),220); }, 2500);
+
+</script>
+
+<!-- Silent atmospheric layer: subtle visual & timing irregularities (no audio) -->
+<script>
+(function(){
+  // Scheduling helper: introduce tiny, unpredictable jitter only for non-mechanical delays
+  function scheduleWithJitter(cb, base){
+    // read persistent drift bias (applies only after apparent ending)
+    const bias = parseFloat(localStorage.getItem('sg_drift_bias')) || 1.0;
+    const adjustedBase = Math.max(0, Math.floor(base * bias));
+    const jitter = Math.floor((Math.random()*240)-120); // -120..+120ms
+    const rareExtra = (Math.random() < (postApparent ? 0.12 : 0.08)) ? Math.floor(80 + Math.random()*260) : 0; // a bit more often after drift
+    const d = Math.max(0, adjustedBase + jitter + rareExtra);
+    return setTimeout(cb, d);
+  }
+
+  function applyTempStyle(elm, prop, val, dur){
+    if(!elm) return;
+    const prev = elm.style[prop];
+    try{ elm.style[prop] = val; }catch(e){}
+    setTimeout(()=>{ try{ elm.style[prop] = prev; }catch(e){} }, dur || (2400 + Math.floor(Math.random()*5600)));
+  }
+
+  function maybeApplyVisualShift(){
+    // Rare, subtle visual shifts after failures or retries
+    const threshold = postApparent ? 0.28 : 0.18;
+    if(Math.random() > threshold) return;
+    const choice = Math.random();
+    const dur = 2200 + Math.floor(Math.random()*7800);
+    if(choice < 0.33){
+      const b = document.querySelector('.brand');
+      applyTempStyle(b, 'letterSpacing', (Math.random()<0.5?'-0.6px':'0.6px'), dur);
+    } else if(choice < 0.66){
+      applyTempStyle(panel, 'padding', (12 + (Math.random()<0.5?1:-1)) + 'px 18px', dur);
+      applyTempStyle(panel, 'opacity', (0.96 + (Math.random()*0.03)).toString(), dur);
+    } else {
+      applyTempStyle(optionsEl, 'transform', `translateX(${(Math.random()*6-3).toFixed(2)}px)`, dur);
+    }
+  }
+
+  function maybeTextShift(){
+    // Occasional micro-changes to visible text (tone/punctuation) that are not explained
+    const tth = postApparent ? 0.18 : 0.12;
+    if(Math.random() > tth) return;
+    try{
+      const m = el('mainMsg'), s = el('subMsg');
+      if(!m || !s) return;
+      const t = Math.random();
+      if(t < 0.4){
+        if(Math.random()<0.5) m.textContent = m.textContent.replace(/[.?!…]*$/,'...'); else m.textContent = m.textContent.replace(/[.?!…]*$/,'.');
+      } else if(t < 0.8){
+        const pool = (T[lang] && (T[lang].waitingTaunt || T[lang].contradictory)) || ['...'];
+        m.textContent = pool[rand(0,pool.length-1)];
+      } else {
+        const prev = s.textContent;
+        s.textContent = prev.split('').reverse().join('').slice(0, prev.length);
+        setTimeout(()=>{ try{ s.textContent = T[lang].hint; }catch(e){} }, 2400 + Math.floor(Math.random()*2600));
+      }
+    }catch(e){}
+  }
+
+  function maybeWatchingNote(){
+    // Very occasional micro-change to fake stats to suggest adaptation/observation
+    const wth = postApparent ? 0.12 : 0.07;
+    if(Math.random() > wth) return;
+    try{
+      const base = 80 + Math.floor(Math.random()*19);
+      if(Math.random() < 0.45){
+        fakeStatsEl.textContent = lang==='en' ? `${base}% failed before this point` : `${toArabicNumerals(base)}% فشلوا قبل ما توصل`;
+      } else {
+        const marker = '\u200D';
+        fakeStatsEl.textContent = (lang==='en' ? `${base}% failed — keep going` : `${toArabicNumerals(base)}% — استمر`) + marker;
+        setTimeout(()=>{ fakeStatsEl.textContent = lang==='en' ? `${base}% failed before this point` : `${toArabicNumerals(base)}% فشلوا قبل ما توصل`; }, 2600 + Math.floor(Math.random()*2400));
+      }
+    }catch(e){}
+  }
+
+  // Expose minimal API used above
+  window.scheduleWithJitter = scheduleWithJitter;
+  window.maybeApplyVisualShift = maybeApplyVisualShift;
+  window.maybeTextShift = maybeTextShift;
+  window.maybeWatchingNote = maybeWatchingNote;
+
+  // Ensure periodic small jitter of non-critical intervals (replace earlier pulse behavior occasionally)
+  setInterval(()=>{ if(Math.random()<0.22){ el('hint').classList.add('glitch'); setTimeout(()=>el('hint').classList.remove('glitch'), 180 + Math.floor(Math.random()*260)); } else { el('hint').classList.add('intrusive'); setTimeout(()=>el('hint').classList.remove('intrusive'),220); } }, 2500 + Math.floor(Math.random()*600));
+
+})();
+</script>
+
+</body>
+</html>
